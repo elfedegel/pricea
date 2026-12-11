@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>PRICEFINDER</title>
+<style>
+:root{--bg:#91ccd9;--card:#fff;--ink:#4a7a8c;--ink2:#375b69;--gold:#fab400;--gold2:#ffd363;--sand:#fff0cb;--err:#a80900;--line:#b1ccd6;--mute:#8ab2c1}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink2);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}
+header{background:var(--ink);color:#fff;padding:14px 16px;padding-top:calc(14px + env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:center}
+header b{letter-spacing:.1em}
+header small{opacity:.8}
+nav{display:flex;gap:8px;padding:12px;flex-wrap:wrap}
+main{max-width:1100px;margin:0 auto;padding:0 12px 24px}
+.gate{max-width:420px;margin:12vh auto 0;padding:0 12px}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(55,91,105,.15)}
+h1{font-size:22px;margin:0 0 8px;color:var(--ink2)}
+h2{font-size:18px;margin:0 0 12px;color:var(--ink2)}
+h3{font-size:16px;margin:0 0 8px;color:var(--ink2)}
+label{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--ink);margin-bottom:12px}
+input,select,textarea{font:inherit;font-size:16px;min-height:50px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink2);width:100%}
+textarea{min-height:110px}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+button{font:inherit;min-height:50px;padding:10px 16px;border:1px solid var(--ink);background:#fff;color:var(--ink2);border-radius:10px;cursor:pointer;font-weight:600}
+button:hover{background:var(--sand)}
+button.primary{background:var(--gold);border-color:var(--gold);color:#3a2a00}
+button.primary:hover{background:var(--gold2)}
+button.tab{min-height:44px;background:transparent;border-color:var(--ink);color:var(--ink2)}
+button.tab.on{background:var(--ink);color:#fff}
+.grid{display:grid;grid-template-columns:1fr;gap:0 14px}
+@media(min-width:740px){.grid{grid-template-columns:1fr 1fr}}
+.result{background:var(--sand);border-radius:12px;padding:16px;margin-top:6px}
+.big{font-size:34px;font-weight:700;color:var(--ink2)}
+.big small{font-size:16px;font-weight:600;color:var(--ink)}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.row3 div{background:#fff;border-radius:10px;padding:10px}
+.row3 span{display:block;font-size:12px;color:var(--ink)}
+.row3 b{font-size:17px}
+.muted{color:var(--ink);opacity:.9}
+.small{font-size:13px}
+.err{color:var(--err)}
+.warn{color:#7d5a00}
+.ok{color:var(--ink)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:1000px;font-size:14px}
+th{background:var(--ink);color:#fff;text-align:left;padding:8px;font-weight:600;white-space:nowrap}
+td{padding:4px;border-bottom:1px solid var(--line)}
+td input,td select{min-height:40px;font-size:14px;padding:6px 8px}
+td button{min-height:40px;padding:6px 10px}
+.toast{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));background:var(--ink2);color:#fff;padding:12px 14px;border-radius:12px;display:none;z-index:10;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.toast.err{background:var(--err)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<noscript><p style="padding:16px">This tool needs JavaScript enabled.</p></noscript>
+<div id="app"></div>
+<div id="msg" class="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+'use strict';
+
+/* ---------- constants ---------- */
+const ITER = 600000;
+const DATA_FILE = 'prices.enc';
+const CSV_HEAD = 'Material;Country;Segment;Qty from;Qty to;Unit;Min;Suggested;Max;Own price;Market price';
+const COUNTRIES = [
+  ['AT','Austria'],['BE','Belgium'],['BG','Bulgaria'],['HR','Croatia'],['CY','Cyprus'],['CZ','Czechia'],
+  ['DK','Denmark'],['EE','Estonia'],['FI','Finland'],['FR','France'],['DE','Germany'],['GR','Greece'],
+  ['HU','Hungary'],['IE','Ireland'],['IT','Italy'],['LV','Latvia'],['LT','Lithuania'],['LU','Luxembourg'],
+  ['MT','Malta'],['NL','Netherlands'],['PL','Poland'],['PT','Portugal'],['RO','Romania'],['SK','Slovakia'],
+  ['SI','Slovenia'],['ES','Spain'],['SE','Sweden'],['CH','Switzerland'],['GB','United Kingdom'],['NO','Norway']
+];
+const CODES = COUNTRIES.map(c => c[0]);
+
+/* ---------- state (memory only, never persisted) ---------- */
+const S = { pw:null, rows:[], unlocked:false, tab:'calc', fileMissing:false, netErr:false,
+            encText:null, sel:{m:'',c:'',s:'',q:''} };
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- crypto (AES-256-GCM, key from PBKDF2-SHA256) ---------- */
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = bytes => { let s = ''; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+const unb64 = str => { const bin = atob(str); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
+
+async function deriveKey(pw, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name:'PBKDF2', salt, iterations:iter, hash:'SHA-256' }, base,
+    { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+}
+async function encryptCSV(text, pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(pw, salt, ITER);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, enc.encode(text)));
+  return JSON.stringify({ v:1, kdf:'PBKDF2-SHA256', iter:ITER, salt:b64(salt), iv:b64(iv), data:b64(ct) }, null, 2);
+}
+async function decryptCSV(json, pw) {
+  const o = JSON.parse(json);
+  const key = await deriveKey(pw, unb64(o.salt), o.iter);
+  const pt = await crypto.subtle.decrypt({ name:'AES-GCM', iv:unb64(o.iv) }, key, unb64(o.data));
+  return dec.decode(pt);
+}
+
+/* ---------- data helpers ---------- */
+function num(v) {
+  if (v === '' || v === null || v === undefined) return null;
+  let s = String(v).trim();
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+function fmt(n) { return n.toLocaleString('de-DE', { minimumFractionDigits:2, maximumFractionDigits:2 }) + ' €'; }
+function normUnit(u) {
+  const x = String(u || '').toLowerCase().replace(/[²\s.]/g, '');
+  if (x === 'kg') return 'kg';
+  if (x === 'sqm' || x === 'm2') return 'sqm';
+  return x;
+}
+function blankRow() { return { m:'', c:'', s:'', from:'', to:'', unit:'kg', min:'', sug:'', max:'', own:'', mkt:'' }; }
+
+function check(r) {
+  const e = [];
+  if (!r.m) e.push('material');
+  if (!CODES.includes(r.c)) e.push('country');
+  if (!r.s) e.push('segment');
+  if (r.unit !== 'kg' && r.unit !== 'sqm') e.push('unit');
+  const from = num(r.from);
+  if (from === null || isNaN(from) || from < 0) e.push('qty from');
+  const to = num(r.to);
+  if (to !== null && (isNaN(to) || to < (from ?? 0))) e.push('qty to');
+  const mn = num(r.min), sg = num(r.sug), mx = num(r.max);
+  if (sg === null || isNaN(sg) || sg <= 0) e.push('suggested');
+  if (mn === null || isNaN(mn) || mn < 0 || (sg !== null && mn > sg)) e.push('min');
+  if (mx === null || isNaN(mx) || (sg !== null && mx < sg)) e.push('max');
+  return e;
+}
+function overlaps() {
+  const v = S.rows.map((r, i) => ({ r, i })).filter(x => check(x.r).length === 0);
+  const out = [];
+  for (let a = 0; a < v.length; a++) for (let b = a + 1; b < v.length; b++) {
+    const A = v[a].r, B = v[b].r;
+    if (A.m !== B.m || A.c !== B.c || A.s !== B.s || A.unit !== B.unit) continue;
+    const aF = num(A.from), aT = num(A.to) ?? Infinity, bF = num(B.from), bT = num(B.to) ?? Infinity;
+    if (aF <= bT && bF <= aT) out.push(`rows ${v[a].i + 1}/${v[b].i + 1}`);
+  }
+  return out;
+}
+function materials() { return [...new Set(S.rows.map(r => r.m).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
+function segments() { return [...new Set(S.rows.map(r => r.s).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
+function unitOf(m) { const r = S.rows.find(x => x.m === m); return r ? r.unit : 'kg'; }
+function unitLabel(u) { return u === 'sqm' ? 'm²' : 'kg'; }
+
+function lookup() {
+  const { m, c, s } = S.sel;
+  const q = num(S.sel.q);
+  if (!m || !c || !s || q === null || isNaN(q) || q <= 0) return { state:'incomplete' };
+  const hit = S.rows.find(r => r.m === m && r.c === c && r.s === s && check(r).length === 0 &&
+    num(r.from) <= q && (num(r.to) === null || q <= num(r.to)));
+  return hit ? { state:'ok', r:hit, q } : { state:'none' };
+}
+
+/* ---------- CSV ---------- */
+function parseCSV(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  const first = lines[0];
+  const sep = first.includes(';') ? ';' : first.includes('\t') ? '\t' : ',';
+  const start = /^material/i.test(first) ? 1 : 0;
+  const rows = [];
+  for (let i = start; i < lines.length; i++) {
+    const f = lines[i].split(sep).map(x => x.trim());
+    if (f.length < 9) throw new Error(`Line ${i + 1}: at least 9 columns required`);
+    rows.push({ m:f[0], c:f[1].toUpperCase(), s:f[2], from:f[3] || '', to:f[4] || '', unit:normUnit(f[5]),
+      min:f[6] || '', sug:f[7] || '', max:f[8] || '', own:f[9] || '', mkt:f[10] || '' });
+  }
+  return rows;
+}
+function toCSV() {
+  const clean = v => String(v ?? '').replace(/[;\r\n]/g, ' ');
+  return [CSV_HEAD, ...S.rows.map(r => [r.m, r.c, r.s, r.from, r.to, r.unit, r.min, r.sug, r.max, r.own, r.mkt].map(clean).join(';'))].join('\n');
+}
+
+/* ---------- UI helpers ---------- */
+function setMsg(text, isErr) {
+  const el = $('#msg');
+  el.textContent = text;
+  el.className = 'toast' + (isErr ? ' err' : '');
+  el.style.display = 'block';
+  clearTimeout(setMsg.t);
+  setMsg.t = setTimeout(() => { el.style.display = 'none'; }, 6000);
+}
+function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type:'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const opt = (list, sel) => `<option value="">–</option>` + list.map(v => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(v)}</option>`).join('');
+
+/* ---------- views ---------- */
+function gateHTML() {
+  return `<main class="gate"><section class="card"><h1>PRICEFINDER</h1>
+    ${S.fileMissing
+      ? `<p class="muted small">No data file (${DATA_FILE}) found${S.netErr ? ' – page may be opened without a web server' : ''}.</p>
+         <label>New 6-digit password<input id="pw" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+         <button class="primary" data-a="createnew">Create new dataset</button>`
+      : `<label>Password<input id="pw" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+         <button class="primary" data-a="unlock">Unlock</button>`}
+  </section></main>`;
+}
+
+function resultHTML() {
+  const L = lookup();
+  if (L.state === 'incomplete') return '<p class="muted">Select material, country, segment and quantity.</p>';
+  if (L.state === 'none') return '<p class="err">No price found for this combination and quantity.</p>';
+  const u = L.r.unit, unitTxt = u === 'sqm' ? '€/m²' : '€/kg';
+  const sug = num(L.r.sug), mn = num(L.r.min), mx = num(L.r.max);
+  return `<div class="result">
+    <div class="small muted">Price suggestion</div>
+    <div class="big">${fmt(sug)} <small>${unitTxt}</small></div>
+    <div class="row3">
+      <div><span>Min</span><b>${fmt(mn)}</b></div>
+      <div><span>Max</span><b>${fmt(mx)}</b></div>
+      <div><span>Total (indicative)</span><b>${fmt(sug * L.q)}</b></div>
+    </div></div>`;
+}
+
+function calcHTML() {
+  const mats = materials(), segs = segments();
+  if (!mats.includes(S.sel.m)) S.sel.m = mats[0] || '';
+  const countries = COUNTRIES.map(([c, n]) => `<option value="${c}" ${S.sel.c === c ? 'selected' : ''}>${c} – ${n}</option>`).join('');
+  return `<section class="card"><h2>Price suggestion</h2>
+    <div class="grid">
+      <label>Material<select data-c="m">${opt(mats, S.sel.m)}</select></label>
+      <label>Country<select data-c="c"><option value="">–</option>${countries}</select></label>
+      <label>Segment<select data-c="s">${opt(segs, S.sel.s)}</select></label>
+      <label>Quantity (${S.sel.m ? unitLabel(unitOf(S.sel.m)) : '–'})<input id="qty" inputmode="decimal" data-c="q" value="${esc(S.sel.q)}"></label>
+    </div>
+    <div id="result">${resultHTML()}</div></section>`;
+}
+
+function rowHTML(r, i) {
+  const txt = f => `<td><input data-r="${i}" data-f="${f}" value="${esc(r[f])}"></td>`;
+  const num_ = f => `<td><input data-r="${i}" data-f="${f}" value="${esc(r[f])}" inputmode="decimal"></td>`;
+  const sel = `<td><select data-r="${i}" data-f="c"><option value="" ${!r.c ? 'selected' : ''}>–</option>${COUNTRIES.map(([c]) => `<option value="${c}" ${r.c === c ? 'selected' : ''}>${c}</option>`).join('')}</select></td>`;
+  return `<tr>${txt('m')}${sel}${txt('s')}${num_('from')}${num_('to')}
+    <td><select data-r="${i}" data-f="unit"><option value="kg" ${r.unit === 'kg' ? 'selected' : ''}>kg</option><option value="sqm" ${r.unit === 'sqm' ? 'selected' : ''}>sqm</option></select></td>
+    ${num_('min')}${num_('sug')}${num_('max')}${num_('own')}${num_('mkt')}
+    <td><button data-a="del" data-i="${i}" aria-label="Delete row ${i + 1}">✕</button></td></tr>`;
+}
+
+function statusHTML() {
+  const bad = S.rows.map((r, i) => [i, check(r)]).filter(x => x[1].length);
+  const ov = bad.length ? [] : overlaps();
+  return `<div class="bar"><b>${S.rows.length} rows · ${materials().length} materials</b>
+      <span class="${bad.length ? 'err' : 'ok'}">${bad.length ? bad.length + ' invalid' : 'All valid'}</span></div>
+    ${bad.length ? `<p class="err small">${bad.slice(0, 5).map(([i, e]) => `Row ${i + 1}: ${e.join(', ')}`).join('<br>')}</p>` : ''}
+    ${ov.length ? `<p class="warn small">Overlapping ranges: ${ov.slice(0, 3).join('; ')}</p>` : ''}`;
+}
+
+function adminHTML() {
+  return `<section class="card"><div id="status">${statusHTML()}</div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Material</th><th>Country</th><th>Segment</th><th>Qty from</th><th>Qty to</th><th>Unit</th>
+        <th>Min</th><th>Suggested</th><th>Max</th><th>Own price</th><th>Market price</th><th></th></tr></thead>
+        <tbody>${S.rows.map(rowHTML).join('')}</tbody></table></div>
+      <div class="btns"><button data-a="add">+ Add row</button></div>
+    </section>
+    <section class="card"><h3>Import CSV (replaces all rows)</h3>
+      <p class="muted small">Columns: ${esc(CSV_HEAD)}. Separator ; or tab; decimal comma or point.</p>
+      <input type="file" id="file" accept=".csv,text/csv,text/plain">
+      <label style="margin-top:10px">or paste CSV<textarea id="paste"></textarea></label>
+      <button data-a="import">Import</button>
+    </section>
+    <section class="card"><h3>Save & encrypt</h3>
+      <label>New 6-digit password (optional)<input id="newpw" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+      <button class="primary" data-a="save">Encrypt & download ${DATA_FILE}</button>
+      <p class="muted small">Upload the file to the repository root and replace the old one.</p>
+    </section>`;
+}
+
+function render() {
+  const app = $('#app');
+  if (!S.unlocked) { app.innerHTML = gateHTML(); return; }
+  app.innerHTML = `<header><b>PRICEFINDER</b><small>v1.0</small></header>
+    <nav><button class="tab ${S.tab === 'calc' ? 'on' : ''}" data-a="tab-calc">Calculator</button>
+    <button class="tab ${S.tab === 'admin' ? 'on' : ''}" data-a="tab-admin">Admin</button></nav>
+    <main>${S.tab === 'calc' ? calcHTML() : adminHTML()}</main>`;
+}
+function updateStatus() { const el = $('#status'); if (el) el.innerHTML = statusHTML(); }
+
+/* ---------- actions ---------- */
+const validPw = p => /^\d{6}$/.test(p);
+
+async function unlock() {
+  const pw = $('#pw').value.trim();
+  if (!validPw(pw)) return setMsg('Enter the 6-digit password.', true);
+  try {
+    const csv = await decryptCSV(S.encText, pw);
+    S.rows = parseCSV(csv);
+    S.pw = pw; S.unlocked = true; S.tab = 'calc';
+    S.sel = { m: materials()[0] || '', c:'', s:'', q:'' };
+    render();
+  } catch (e) {
+    setMsg(e.name === 'OperationError' ? 'Wrong password.' : 'Data file could not be read.', true);
+  }
+}
+
+function createNew() {
+  const pw = $('#pw').value.trim();
+  if (!validPw(pw)) return setMsg('Password must be exactly 6 digits.', true);
+  S.pw = pw; S.rows = []; S.unlocked = true; S.tab = 'admin';
+  render();
+}
+
+function lock() {
+  S.pw = null; S.rows = []; S.unlocked = false; S.tab = 'calc';
+  S.sel = { m:'', c:'', s:'', q:'' };
+  render();
+  setMsg('Locked.');
+}
+
+async function importCSV() {
+  const f = $('#file').files[0];
+  let text = $('#paste').value;
+  if (f) text = await f.text();
+  if (!text.trim()) return setMsg('Choose a file or paste CSV first.', true);
+  try {
+    const rows = parseCSV(text);
+    if (!rows.length) return setMsg('No rows found.', true);
+    S.rows = rows;
+    render();
+    setMsg(`${rows.length} rows imported. Check the status, then save.`);
+  } catch (e) { setMsg(e.message, true); }
+}
+
+async function save() {
+  if (!S.rows.length) return setMsg('No rows to save.', true);
+  if (S.rows.some(r => check(r).length)) return setMsg('Fix invalid rows first.', true);
+  const np = $('#newpw').value.trim();
+  let pw = S.pw;
+  if (np) {
+    if (!validPw(np)) return setMsg('New password must be exactly 6 digits.', true);
+    pw = np;
+  }
+  const json = await encryptCSV(toCSV(), pw);
+  download(DATA_FILE, json);
+  S.pw = pw;
+  setMsg(`Encrypted file created. Upload ${DATA_FILE} to replace the old one.`);
+}
+
+/* ---------- events ---------- */
+const app = $('#app');
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  switch (b.dataset.a) {
+    case 'unlock': unlock(); break;
+    case 'createnew': createNew(); break;
+    case 'tab-calc': S.tab = 'calc'; render(); break;
+    case 'tab-admin': S.tab = 'admin'; render(); break;
+    case 'add': S.rows.push(blankRow()); render(); break;
+    case 'del': S.rows.splice(+b.dataset.i, 1); render(); break;
+    case 'import': importCSV(); break;
+    case 'save': save(); break;
+    case 'lock': lock(); break;
+  }
+});
+app.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'pw') (S.fileMissing ? createNew() : unlock());
+});
+app.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.c === 'q') { S.sel.q = t.value; $('#result').innerHTML = resultHTML(); }
+});
+app.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.c) {
+    S.sel[t.dataset.c] = t.value;
+    if (t.dataset.c === 'm') render();
+    else { const r = $('#result'); if (r) r.innerHTML = resultHTML(); }
+  } else if (t.dataset.r !== undefined) {
+    S.rows[+t.dataset.r][t.dataset.f] = t.value.trim();
+    updateStatus();
+  }
+});
+
+/* ---------- boot ---------- */
+async function boot() {
+  try {
+    const r = await fetch(DATA_FILE, { cache:'no-store' });
+    if (r.ok) S.encText = await r.text();
+    else S.fileMissing = true;
+  } catch (e) {
+    S.fileMissing = true; S.netErr = true;
+  }
+  render();
+}
+boot();
+})();
+</script>
+</body>
+</html>
